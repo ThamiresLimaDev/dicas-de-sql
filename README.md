@@ -1,2 +1,12 @@
-# dicas-de-sql
-Dicas práticas de SQL Server
+# Consultas SQL Server
+
+Scripts de SQL Server que eu uso no dia a dia e compartilho no LinkedIn, na série Script.
+
+| Nº | Script | Para que serve |
+|---|---|---|
+| 01 | [01-em-qual-tabela-fica-um-campo.sql](01-em-qual-tabela-fica-um-campo.sql) | Descobre em quais tabelas e views existe um campo, com tipo e tamanho |
+| 02 | [02-procurar-valor-em-todas-as-tabelas.sql](02-procurar-valor-em-todas-as-tabelas.sql) | Descobre em quais tabelas e colunas um valor aparece |
+
+Compatíveis com SQL Server 2012 ou mais novo. Rode sempre primeiro num banco de teste.
+
+Thamires Lima
