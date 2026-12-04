@@ -1,0 +1,72 @@
+/*
+  Script 03
+  Tamanho e quantidade de linhas de cada tabela (SQL Server)
+
+  Parte 1: quais tabelas mais pesam no banco.
+  Mostra, para cada tabela, quantas linhas ela tem e quanto espaço ocupa
+  em dados e em índices, sem precisar rodar COUNT(*) em nada.
+
+  Parte 2: dentro da tabela, qual campo ocupa mais espaço.
+  Mede o tamanho real dos dados de cada campo com DATALENGTH.
+
+  Como usar: abra o banco que quer analisar e rode a parte 1.
+  Depois digite na parte 2 a tabela que mais pesou e rode.
+  Detalhe: as linhas da parte 1 vêm da contagem que o próprio SQL Server mantém,
+  então só o heap ou o índice clusterizado entram na soma, para não contar em dobro.
+  Compatível com SQL Server 2012 ou mais novo.
+*/
+
+-------------------------------------------------------------------------------
+-- Parte 1: tamanho e linhas de cada tabela
+-------------------------------------------------------------------------------
+
+SELECT s.Name AS Esquema,
+       t.Name AS Tabela,
+       SUM(CASE WHEN a.Type = 1 AND i.Index_Id < 2 THEN p.Rows ELSE 0 END) AS Linhas,
+       CAST(SUM(CASE WHEN i.Index_Id < 2 THEN a.Used_Pages ELSE 0 END) / 128.0 AS DECIMAL(12, 2)) AS DadosMB,
+       CAST(SUM(CASE WHEN i.Index_Id > 1 THEN a.Used_Pages ELSE 0 END) / 128.0 AS DECIMAL(12, 2)) AS IndicesMB,
+       CAST(SUM(a.Used_Pages) / 128.0 AS DECIMAL(12, 2)) AS TotalMB
+FROM sys.Tables t
+JOIN sys.Schemas s           ON s.Schema_Id = t.Schema_Id
+JOIN sys.Indexes i           ON i.Object_Id = t.Object_Id
+JOIN sys.Partitions p        ON p.Object_Id = i.Object_Id
+                            AND p.Index_Id = i.Index_Id
+JOIN sys.Allocation_Units a  ON a.Container_Id = p.Partition_Id
+WHERE t.Is_Ms_Shipped = 0
+GROUP BY s.Name, t.Name
+ORDER BY TotalMB DESC;
+
+
+-------------------------------------------------------------------------------
+-- Parte 2: o campo que ocupa mais espaço dentro da tabela
+-- Cuidado: lê a tabela inteira uma vez. Em tabela grande, rode fora do horário de pico.
+-------------------------------------------------------------------------------
+DECLARE @Tabela SYSNAME = N'Digite o nome da tabela aqui';   -- pode ser Esquema.Tabela
+DECLARE @Lista NVARCHAR(MAX) = N'';
+DECLARE @Sql NVARCHAR(MAX);
+
+IF OBJECT_ID(@Tabela) IS NULL
+BEGIN
+    PRINT 'Tabela não encontrada: ' + @Tabela;
+    RETURN;
+END
+
+-- monta um par (Campo, Bytes) para cada campo da tabela
+SELECT @Lista = @Lista + CASE WHEN @Lista = N'' THEN N'' ELSE N', ' END
+     + N'(N' + QUOTENAME(c.Name, '''') + N', N' + QUOTENAME(ty.Name, '''')
+     + N', CAST(DATALENGTH(' + QUOTENAME(c.Name) + N') AS BIGINT))'
+FROM sys.Columns c
+JOIN sys.Types ty ON ty.User_Type_Id = c.User_Type_Id
+WHERE c.Object_Id = OBJECT_ID(@Tabela)
+  AND c.Is_Computed = 0;
+
+-- uma leitura só da tabela, somando o espaço de todos os campos
+SET @Sql = N'SELECT v.Campo, v.TipoDado,
+       CAST(SUM(v.Bytes) / 1048576.0 AS DECIMAL(12, 2)) AS EspacoMB,
+       MAX(v.Bytes) AS MaiorValorBytes
+FROM ' + QUOTENAME(OBJECT_SCHEMA_NAME(OBJECT_ID(@Tabela))) + N'.' + QUOTENAME(OBJECT_NAME(OBJECT_ID(@Tabela))) + N'
+CROSS APPLY (VALUES ' + @Lista + N') v(Campo, TipoDado, Bytes)
+GROUP BY v.Campo, v.TipoDado
+ORDER BY EspacoMB DESC;';
+
+EXEC sp_executesql @Sql;
